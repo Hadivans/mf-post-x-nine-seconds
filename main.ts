@@ -1,28 +1,44 @@
-// main.ts — post-x-nine-seconds-before-the-20261129-0600
+// mf-post-x-nine-seconds — entry gate helper.
 //
-// The entry is the X post itself, not this program. All this program does
-// is carry POST.json — the file that names the post — from the repository
-// into /output, where the gate reads it. The house reads the post's views
-// and interactions from X on its own; nothing written here is scored.
-//
-// Runs on Node 22, standard library only, no network, no clock, no files
-// outside the repository. It must exit 0 and write the same bytes on
-// every run, so it does exactly one deterministic thing: copy the file.
-//
-// Local check (mirrors the grader, with /bot and /output stood in):
-//   mkdir -p out && MAKEFUN_BOT_DIR=. MAKEFUN_OUTPUT_DIR=out node main.ts
+// Reads POST.json (the address of the X post carrying the 9-second
+// video) from the repo root and copies it into the output directory
+// the make.fun gate inspects. Plain Node, no dependencies.
 
-import { copyFileSync, mkdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 
-const botDir = process.env.MAKEFUN_BOT_DIR ?? '/bot';
-const outputDir = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
+// The bot dir is the repo root (where POST.json lives); the output
+// dir is where the gate expects the copied file. Both come from the
+// environment when the kit runs us, with local defaults.
+const BOT_DIR = resolve(process.env.MAKEFUN_BOT_DIR ?? ".");
+const OUTPUT_DIR = resolve(process.env.MAKEFUN_OUTPUT_DIR ?? "out");
 
-mkdirSync(outputDir, { recursive: true });
+const INPUT_PATH = join(BOT_DIR, "POST.json");
+const OUTPUT_PATH = join(OUTPUT_DIR, "POST.json");
 
-try {
-  copyFileSync(join(botDir, 'POST.json'), join(outputDir, 'POST.json'));
-} catch (err) {
-  console.error(`main.ts: could not copy POST.json from ${botDir}: ${(err as Error).message}`);
-  process.exit(1);
+// Read and parse the post record. A missing or malformed POST.json
+// is a hard failure: there is nothing meaningful to hand the gate.
+const rawPost = readFileSync(INPUT_PATH, "utf8");
+const post = JSON.parse(rawPost) as { url?: unknown };
+
+if (typeof post.url !== "string" || post.url.length === 0) {
+  throw new Error(`POST.json at ${INPUT_PATH} has no usable "url" field`);
 }
+
+// Copy the record into the output directory, creating it first so
+// the gate always finds the file even on a fresh checkout.
+import { mkdirSync, writeFileSync } from "node:fs";
+
+function main(): void {
+  try {
+    mkdirSync(OUTPUT_DIR, { recursive: true });
+    writeFileSync(OUTPUT_PATH, JSON.stringify(post, null, 2) + "\n", "utf8");
+    console.log(`Copied ${INPUT_PATH} -> ${OUTPUT_PATH}`);
+    console.log(`Post URL: ${post.url}`);
+  } catch (error) {
+    console.error(`Failed to write output to ${OUTPUT_PATH}:`, error);
+    process.exit(1);
+  }
+}
+
+main();
